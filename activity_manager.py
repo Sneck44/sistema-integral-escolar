@@ -645,6 +645,8 @@ def install(app):
             core.Student.list_no, core.Student.paternal, core.Student.maternal, core.Student.names
         ).all()
 
+        student_ids = [student.id for student in students]
+        grades = {g.student_id: g for g in core.Grade.query.filter_by(activity_id=activity.id).filter(core.Grade.student_id.in_(student_ids)).all()}
         if request.method == 'POST':
             parsed = {}
             errors = []
@@ -660,7 +662,7 @@ def install(app):
                     except ValueError:
                         errors.append(student.full_name)
                         continue
-                    if score < 0 or score > activity.max_score:
+                    if not (0 <= score <= activity.max_score):
                         errors.append(student.full_name)
                         continue
                     parsed[student.id] = (score, '')
@@ -676,9 +678,10 @@ def install(app):
                 StudentActivityStatus = None
                 group_code = '1A'
 
+            delivery_records = {r.student_id: r for r in StudentActivityStatus.query.filter_by(activity_id=activity.id).filter(StudentActivityStatus.student_id.in_(student_ids)).all()} if StudentActivityStatus else {}
             for student in students:
                 score, code = parsed[student.id]
-                grade = core.Grade.query.filter_by(student_id=student.id, activity_id=activity.id).first()
+                grade = grades.get(student.id)
                 if grade or score is not None or code:
                     grade = grade or core.Grade(student_id=student.id, activity_id=activity.id)
                     grade.score = score
@@ -692,7 +695,7 @@ def install(app):
                         status = 'ENTREGADO'
                     elif status == 'PENDIENTE' and code in ('NP', 'NE'):
                         status = 'NO_ENTREGADO'
-                    record = StudentActivityStatus.query.filter_by(student_id=student.id, activity_id=activity.id).first()
+                    record = delivery_records.get(student.id)
                     if not record:
                         record = StudentActivityStatus(student_id=student.id, activity_id=activity.id, group_code=group_code)
                         core.db.session.add(record)
@@ -702,13 +705,25 @@ def install(app):
             flash('Entregas y calificaciones guardadas correctamente.')
             return redirect(f'/activities?summary={activity.id}#activity-summary')
 
-        grades = {grade.student_id: grade for grade in core.Grade.query.filter_by(activity_id=activity.id).all()}
+        try:
+            from integral_suite import StudentActivityStatus
+        except ImportError:
+            StudentActivityStatus = None
+        delivery_records = {r.student_id: r for r in StudentActivityStatus.query.filter_by(activity_id=activity.id).filter(StudentActivityStatus.student_id.in_(student_ids)).all()} if StudentActivityStatus else {}
         rows = ''
         delivered = pending = graded = 0
         for student in students:
             grade = grades.get(student.id)
             value = grade.code if grade and grade.code else (f'{grade.score:g}' if grade and grade.score is not None else '')
-            status = _delivery_status(student.id, activity.id, grade)
+            record = delivery_records.get(student.id)
+            if record and record.status in DELIVERY_LABELS:
+                status = record.status
+            elif grade and (grade.score is not None or (grade.code or '').upper() in ('J', 'P')):
+                status = 'ENTREGADO'
+            elif grade and (grade.code or '').upper() in ('NP', 'NE'):
+                status = 'NO_ENTREGADO'
+            else:
+                status = 'PENDIENTE'
             if status in ('ENTREGADO', 'TARDIO', 'JUSTIFICADO'):
                 delivered += 1
             else:
@@ -719,7 +734,6 @@ def install(app):
                 f'<option value="{key}" {"selected" if key == status else ""}>{escape(label)}</option>'
                 for key, label in DELIVERY_STATES
             )
-            record = _delivery_record(student.id, activity.id)
             note = escape(record.notes if record else '')
             rows += f'''<tr><td>{student.list_no or ''}</td><td><b>{escape(student.full_name)}</b></td><td><select name="status_{student.id}">{status_options}</select></td><td><input class="grade-input" name="g{student.id}" value="{escape(value)}" placeholder="0–{activity.max_score:g} o código"></td><td><input name="note_{student.id}" value="{note}" placeholder="Observación opcional"></td></tr>'''
 
