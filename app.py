@@ -127,9 +127,10 @@ def grades(aid):
  if r:return r
  a=db.session.get(Activity,aid)
  students=Student.query.filter_by(status='ACTIVO').order_by(Student.list_no).all()
+ existing = {row.student_id: row for row in Grade.query.filter_by(activity_id=aid).filter(Grade.student_id.in_([s.id for s in students])).all()}
  if request.method=='POST':
   for s in students:
-   raw=request.form.get(f'g{s.id}','').strip(); g=Grade.query.filter_by(student_id=s.id,activity_id=aid).first() or Grade(student_id=s.id,activity_id=aid)
+   raw=request.form.get(f'g{s.id}','').strip(); g=existing.get(s.id) or Grade(student_id=s.id,activity_id=aid)
    if raw.upper() in ('NP','NE','J','P'): g.score=None; g.code=raw.upper()
    else:
     try:g.score=float(raw);g.code=''
@@ -138,7 +139,7 @@ def grades(aid):
   db.session.commit(); flash('Calificaciones guardadas.'); return redirect(f'/grades/{aid}')
  rows=''
  for s in students:
-  g=Grade.query.filter_by(student_id=s.id,activity_id=aid).first(); val=(g.code if g and g.code else (g.score if g and g.score is not None else ''))
+  g=existing.get(s.id); val=(g.code if g and g.code else (g.score if g and g.score is not None else ''))
   rows+=f'<tr><td>{s.list_no or ""}</td><td>{s.full_name}</td><td><input name="g{s.id}" value="{val}"></td></tr>'
  return page('Calificaciones',f'''<h1>{a.name}</h1><p>{a.subject.name} · máximo {a.max_score}</p><form method="post" class="card scroll"><table><tr><th>No.</th><th>Alumno</th><th>Calificación / NP / NE / J / P</th></tr>{rows}</table><br><button>Guardar calificaciones</button></form>''')
 @app.route('/attendance',methods=['GET','POST'])
@@ -146,14 +147,15 @@ def attendance():
  r=require()
  if r:return r
  day=datetime.strptime(request.values.get('day') or str(date.today()),'%Y-%m-%d').date(); students=Student.query.filter_by(status='ACTIVO').order_by(Student.list_no).all()
+ existing = {row.student_id: row for row in Attendance.query.filter_by(day=day).filter(Attendance.student_id.in_([s.id for s in students])).all()}
  if request.method=='POST':
   for s in students:
-   x=Attendance.query.filter_by(day=day,student_id=s.id).first() or Attendance(day=day,student_id=s.id)
+   x=existing.get(s.id) or Attendance(day=day,student_id=s.id)
    x.state=request.form.get(f's{s.id}','PRESENTE'); x.notes=request.form.get(f'n{s.id}',''); db.session.add(x)
   db.session.commit(); flash('Asistencia guardada.'); return redirect('/attendance?day='+str(day))
  rows=''
  for s in students:
-  x=Attendance.query.filter_by(day=day,student_id=s.id).first(); st=x.state if x else 'PRESENTE'; ops=''.join(f'<option {"selected" if st==z else ""}>{z}</option>' for z in ['PRESENTE','AUSENTE','RETARDO','JUSTIFICADA']); rows+=f'<tr><td>{s.list_no or ""}</td><td>{s.full_name}</td><td><select name="s{s.id}">{ops}</select></td><td><input name="n{s.id}" value="{x.notes if x else ""}"></td></tr>'
+  x=existing.get(s.id); st=x.state if x else 'PRESENTE'; ops=''.join(f'<option {"selected" if st==z else ""}>{z}</option>' for z in ['PRESENTE','AUSENTE','RETARDO','JUSTIFICADA']); rows+=f'<tr><td>{s.list_no or ""}</td><td>{s.full_name}</td><td><select name="s{s.id}">{ops}</select></td><td><input name="n{s.id}" value="{x.notes if x else ""}"></td></tr>'
  return page('Asistencia',f'''<h1>Asistencia</h1><form method="get" class="card"><label>Fecha<input type="date" name="day" value="{day}"></label><br><br><button>Cargar fecha</button></form><form method="post" class="card scroll"><input type="hidden" name="day" value="{day}"><table><tr><th>No.</th><th>Alumno</th><th>Estado</th><th>Notas</th></tr>{rows}</table><br><button>Guardar asistencia</button></form>''')
 @app.route('/incidents',methods=['GET','POST'])
 def incidents():
