@@ -1,0 +1,30 @@
+name: Rust core validation
+on:
+  push:
+    branches: [v2-rust]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --manifest-path rust-core/Cargo.toml
+      - run: python -m pip install maturin
+      - run: maturin build --release --manifest-path rust-core/Cargo.toml --out dist
+      - run: python -m pip install dist/*.whl
+      - run: |
+          python - <<'PY'
+          from escolar_core import normalized_average
+          assert normalized_average([(8,10),(18,20)]) == 8.5
+          assert normalized_average([(None,10),(4,0)]) is None
+          assert normalized_average([(0,10)]) == 0
+          print("Rust/Python integration OK")
+          PY
+      - run: python -m compileall -q .
