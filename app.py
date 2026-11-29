@@ -43,11 +43,15 @@ def cfg():
  return c
 
 def avg_student(sid):
- vals=[]
- for g in Grade.query.filter_by(student_id=sid).all():
-  a=db.session.get(Activity,g.activity_id)
-  if g.score is not None and a and a.max_score: vals.append(g.score/a.max_score*10)
- return round(sum(vals)/len(vals),2) if vals else None
+ rows = db.session.query(Grade.score, Activity.max_score).join(Activity, Grade.activity_id == Activity.id).filter(Grade.student_id == sid).all()
+ pairs = [(score, maximum) for score, maximum in rows]
+ try:
+  from escolar_core import normalized_average
+ except ImportError:
+  vals = [score / maximum * 10 for score, maximum in pairs if score is not None and maximum]
+  return round(sum(vals)/len(vals),2) if vals else None
+ result = normalized_average(pairs)
+ return round(result,2) if result is not None else None
 
 def auth(): return session.get('uid')
 
